@@ -62,12 +62,14 @@ function observedAccount(slot: Slot): RiotAccount | undefined {
  *                  remaining player - this follows renames
  *  3. elimination: exactly one slot and one player remain, and nobody else has that account linked
  *
- * Steps repeat until nothing changes. Renamed and newly seen accounts are linked to their players.
+ * Matching uses each roster player's currently stored accounts, not those in the game's snapshot. Steps repeat
+ * until nothing changes. Renamed and newly seen accounts are linked to their players.
  *
  * @return Notes for the mod channel about accounts that were learned along the way
  * @throws {ParticipantResolutionError} If any slot is left unresolved
  */
 export async function resolveParticipants(game: Game, match: MatchResponse): Promise<string[]> {
+    await refreshAccounts(game);
     const slots = getSlots(match);
     let remaining = [...game.players];
 
@@ -187,6 +189,19 @@ export async function resolveRoster(game: Game, match: MatchResponse): Promise<P
         throw new ParticipantResolutionError(`Cannot build a roster for game ${game.id}:\n- ${problems.join("\n- ")}`);
     }
     return players;
+}
+
+/**
+ * Replaces the linked accounts on the game's player snapshots with the stored ones. The snapshots are taken when
+ * the queue pops, so accounts linked since (e.g. by a mod after a failed resolution) would otherwise never match.
+ * Only accounts are refreshed: the rest of the snapshot (stats, elo) stays as it was when the game was played.
+ */
+async function refreshAccounts(game: Game) {
+    await Promise.all(game.players.map(async snapshot => {
+        const live = await Player.fetch(snapshot.id);
+        if (!live) return;
+        snapshot.accounts = live.accounts;
+    }));
 }
 
 /** Registered players with the slot's account linked, by name or (for public profiles) by PUUID */
